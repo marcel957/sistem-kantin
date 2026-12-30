@@ -1,0 +1,1039 @@
+openapi: 3.0.3
+info:
+  title: API Sistem Kantin
+  version: 1.0.0
+  description: |
+    API backend kasir dan manajemen stok Sistem Kantin.
+
+    - Uang memakai integer rupiah (tanpa float).
+    - Pajak transaksi 10% dibulatkan dengan `round()`.
+    - `POST /login` mengembalikan token Bearer bertanda tangan (berlaku 12 jam).
+      Semua endpoint bisnis wajib header `Authorization: Bearer <token>`;
+      token gugur jika password diganti lewat `PUT /pengguna/password`.
+    - Format response sukses: `{"message": "...", "data": ...}`.
+    - Format response error: `{"message": "..."}`.
+servers:
+  - url: http://127.0.0.1:5000
+    description: Lokal (Flask atau Docker Compose)
+  - url: http://localhost:5000
+    description: Lokal via localhost
+# Default: semua endpoint butuh Bearer token. /, /demo, dan /login dikecualikan.
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+    description: Login, ganti password, dan token Bearer
+  - name: Produk
+    description: Manajemen produk dan stok
+  - name: Transaksi
+    description: Kasir, struk, dan laporan
+  - name: Utilitas
+    description: Cek server dan halaman demo
+
+paths:
+  /:
+    get:
+      tags: [Utilitas]
+      operationId: beranda
+      summary: Cek server dan daftar endpoint
+      security: []
+      responses:
+        '200':
+          description: Server berjalan.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BerandaResponse'
+              example:
+                message: API Sistem Kantin jalan
+                data:
+                  - POST /login
+                  - PUT /pengguna/password
+                  - POST /produk
+                  - GET /produk?q=&stok_menipis=
+                  - PUT /produk/<id>
+                  - DELETE /produk/<id>
+                  - POST /transaksi
+                  - GET /transaksi?dari=&sampai=
+                  - GET /transaksi/<id>
+
+  /demo:
+    get:
+      tags: [Utilitas]
+      operationId: halamanDemo
+      summary: Halaman demo browser (opsional, bukan bagian 8 endpoint tugas)
+      security: []
+      responses:
+        '200':
+          description: Halaman HTML demo.
+          content:
+            text/html:
+              schema:
+                type: string
+
+  /login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Login pengguna
+      security: []
+      description: |
+        Mencari `username` di tabel `pengguna` lalu mencocokkan hash password.
+        JSON adalah format utama; form-urlencoded, query, dan Basic Auth juga diterima.
+        Username tidak membedakan huruf besar/kecil; spasi depan/belakang dibuang.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              username: admin
+              password: admin123
+      responses:
+        '200':
+          description: Login berhasil.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              example:
+                message: Login berhasil
+                data:
+                  username: admin
+                  token: token-bertanda-tangan
+                  token_type: Bearer
+                  expires_in: 43200
+        '400':
+          description: Username atau password kosong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              examples:
+                bodyKosong:
+                  value:
+                    message: Body kosong. Isi username dan password (raw JSON).
+                passwordKosong:
+                  value:
+                    message: Password belum diisi.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /pengguna/password:
+    put:
+      tags: [Auth]
+      operationId: gantiPassword
+      summary: Ganti password pengguna yang sedang login
+      description: |
+        Wajib Bearer token. Memeriksa `password_lama`, lalu menyimpan hash
+        `password_baru` (minimal 8 karakter dan berbeda dari password lama).
+        Token lama langsung tidak berlaku; response berisi token baru.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GantiPasswordRequest'
+            example:
+              password_lama: admin123
+              password_baru: rahasiaBaru123
+      responses:
+        '200':
+          description: Password diganti; token lama gugur dan token baru dikembalikan.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              example:
+                message: Password berhasil diganti. Token lama sudah tidak berlaku.
+                data:
+                  username: admin
+                  token: token-baru-bertanda-tangan
+                  token_type: Bearer
+                  expires_in: 43200
+        '400':
+          description: Password lama/baru kosong, password baru kurang dari 8 karakter, atau sama dengan password lama.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              examples:
+                kosong:
+                  value:
+                    message: Password baru wajib diisi
+                pendek:
+                  value:
+                    message: Password baru minimal 8 karakter
+                sama:
+                  value:
+                    message: Password baru harus berbeda dari password lama
+        '401':
+          description: Token tidak ada/tidak valid/kedaluwarsa, atau password lama salah.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              examples:
+                passwordLamaSalah:
+                  value:
+                    message: Password lama salah
+                tokenTidakAda:
+                  value:
+                    message: 'Token tidak ada. Kirim header Authorization: Bearer <token>'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /produk:
+    post:
+      tags: [Produk]
+      operationId: tambahProduk
+      summary: Tambah produk
+      description: |
+        `nama` wajib minimal 3 karakter, `harga` integer > 0, `stok` dan
+        `stok_minimum` integer >= 0. `barcode` opsional dan harus unik.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProdukInput'
+            example:
+              barcode: '8990000000099'
+              nama: Mie Ayam
+              harga: 12000
+              stok: 10
+              stok_minimum: 3
+      responses:
+        '201':
+          description: Produk ditambahkan.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProdukResponse'
+              example:
+                message: Produk ditambahkan
+                data:
+                  id: 5
+                  barcode: '8990000000099'
+                  nama: Mie Ayam
+                  harga: 12000
+                  stok: 10
+                  stok_minimum: 3
+                  created_at: '2026-11-23 20:00:00'
+                  updated_at: '2026-11-23 20:00:00'
+        '400':
+          description: Validasi input gagal (nama, harga, stok, atau stok_minimum).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              examples:
+                namaPendek:
+                  value:
+                    message: Nama wajib diisi, minimal 3 karakter
+                hargaSalah:
+                  value:
+                    message: Harga harus angka bulat lebih dari 0
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+    get:
+      tags: [Produk]
+      operationId: daftarProduk
+      summary: Lihat, cari, dan filter produk
+      description: Urut nama A-Z. Filter `q` dan `stok_menipis` bisa digabung.
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Cari potongan teks di `nama` atau `barcode` (LIKE).
+          schema:
+            type: string
+          example: teh
+        - name: stok_menipis
+          in: query
+          required: false
+          description: Jika `true`, `1`, atau `ya`, tampilkan produk dengan `stok <= stok_minimum`.
+          schema:
+            type: string
+            enum: ['true', '1', 'ya', 'false', '0']
+            default: 'false'
+      responses:
+        '200':
+          description: Daftar produk.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProdukListResponse'
+              example:
+                message: Daftar produk
+                data:
+                  - id: 1
+                    barcode: '8990000000011'
+                    nama: Nasi Goreng
+                    harga: 15000
+                    stok: 20
+                    stok_minimum: 5
+                    created_at: '2026-11-18 21:10:08'
+                    updated_at: '2026-11-18 21:10:08'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /produk/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: ID produk.
+        schema:
+          type: integer
+          minimum: 1
+        example: 1
+    put:
+      tags: [Produk]
+      operationId: ubahProduk
+      summary: Restock, opname, atau edit produk
+      description: |
+        Mode ditentukan dari isi body dengan urutan:
+        1. Ada `tambah_stok` -> restock (`stok += tambah_stok`, integer > 0).
+        2. Ada `stok` -> opname (`stok = stok`, integer >= 0).
+        3. Selain itu -> edit `nama`, `harga`, `barcode`, dan/atau `stok_minimum`.
+
+        Jangan kirim `tambah_stok` dan `stok` bersamaan (400).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProdukUpdateRequest'
+            examples:
+              restock:
+                summary: Restock
+                value:
+                  tambah_stok: 5
+              opname:
+                summary: Opname stok fisik
+                value:
+                  stok: 18
+              edit:
+                summary: Edit data produk
+                value:
+                  nama: Nasi Goreng Spesial
+                  harga: 16000
+      responses:
+        '200':
+          description: Produk diperbarui.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProdukResponse'
+              example:
+                message: Produk diperbarui
+                data:
+                  id: 1
+                  barcode: '8990000000011'
+                  nama: Nasi Goreng
+                  harga: 15000
+                  stok: 25
+                  stok_minimum: 5
+                  created_at: '2026-11-18 21:10:08'
+                  updated_at: '2026-11-23 20:00:00'
+        '400':
+          description: Body kosong, mode tercampur, atau nilai tidak valid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              examples:
+                bodyKosong:
+                  value:
+                    message: Body JSON tidak boleh kosong
+                modeCampur:
+                  value:
+                    message: 'Pilih salah satu: tambah_stok atau stok'
+                tanpaPerubahan:
+                  value:
+                    message: Tidak ada data yang diubah. Kirim nama, harga, barcode, stok_minimum, tambah_stok, atau stok
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+    delete:
+      tags: [Produk]
+      operationId: hapusProduk
+      summary: Hapus produk
+      description: Produk yang sudah punya riwayat transaksi tidak bisa dihapus (400).
+      responses:
+        '200':
+          description: Produk dihapus.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: Produk dihapus
+        '400':
+          description: Produk punya riwayat transaksi.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: Produk punya riwayat transaksi, tidak bisa dihapus
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /transaksi:
+    post:
+      tags: [Transaksi]
+      operationId: buatTransaksi
+      summary: Kasir — buat transaksi
+      description: |
+        Menghitung `subtotal = harga_satuan × jumlah` per item, `total` seluruh
+        subtotal, `pajak = round(total × 10%)`, `total_bayar = total + pajak`,
+        dan `kembalian = nominal_bayar - total_bayar`.
+
+        Semua item divalidasi lebih dulu; stok baru dipotong setelah validasi
+        lolos. Produk yang sama dalam beberapa baris dijumlahkan saat cek stok.
+        Produk dengan stok baru `<= stok_minimum` masuk `peringatan_stok`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransaksiRequest'
+            example:
+              metode_bayar: tunai
+              nominal_bayar: 50000
+              items:
+                - produk_id: 1
+                  jumlah: 2
+                - produk_id: 2
+                  jumlah: 1
+      responses:
+        '201':
+          description: Transaksi berhasil dan stok sudah dipotong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransaksiResponse'
+              example:
+                message: Transaksi berhasil
+                data:
+                  id: 1
+                  kode: TRX-001
+                  tanggal: '2026-11-18 20:00:00'
+                  items:
+                    - produk_id: 1
+                      nama_produk: Nasi Goreng
+                      jumlah: 2
+                      harga_satuan: 15000
+                      subtotal: 30000
+                    - produk_id: 2
+                      nama_produk: Es Teh Manis
+                      jumlah: 1
+                      harga_satuan: 5000
+                      subtotal: 5000
+                  total: 35000
+                  pajak: 3500
+                  total_bayar: 38500
+                  metode_bayar: tunai
+                  nominal_bayar: 50000
+                  kembalian: 11500
+                  peringatan_stok: []
+        '400':
+          description: Validasi gagal, stok kurang, atau nominal bayar kurang.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              examples:
+                stokKurang:
+                  value:
+                    message: Stok Nasi Goreng tidak cukup
+                nominalKurang:
+                  value:
+                    message: Nominal bayar kurang. Total bayar 38500
+                itemsKosong:
+                  value:
+                    message: Items tidak boleh kosong
+        '404':
+          description: Produk di dalam `items` tidak ditemukan.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: Produk dengan id 9999 tidak ditemukan
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+    get:
+      tags: [Transaksi]
+      operationId: laporanTransaksi
+      summary: Laporan transaksi dan rekap
+      description: |
+        Filter tanggal inklusif: `tanggal >= dari 00:00:00` dan
+        `tanggal < sampai + 1 hari`. Urut terbaru dulu. Kedua parameter opsional.
+      parameters:
+        - name: dari
+          in: query
+          required: false
+          description: Tanggal awal, format `YYYY-MM-DD`.
+          schema:
+            type: string
+            format: date
+          example: '2026-11-01'
+        - name: sampai
+          in: query
+          required: false
+          description: Tanggal akhir (inklusif), format `YYYY-MM-DD`.
+          schema:
+            type: string
+            format: date
+          example: '2026-11-18'
+      responses:
+        '200':
+          description: Daftar transaksi beserta rekap.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LaporanResponse'
+              example:
+                message: Laporan transaksi
+                data: []
+                rekap:
+                  jumlah_transaksi: 0
+                  total_pendapatan: 0
+                  total_pajak: 0
+                  total_item: 0
+        '400':
+          description: Format tanggal salah.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                message: Format tanggal harus YYYY-MM-DD
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /transaksi/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: ID transaksi.
+        schema:
+          type: integer
+          minimum: 1
+        example: 1
+    get:
+      tags: [Transaksi]
+      operationId: detailTransaksi
+      summary: Detail satu transaksi (struk)
+      responses:
+        '200':
+          description: Detail transaksi lengkap dengan item.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailTransaksiResponse'
+              example:
+                message: Detail transaksi
+                data:
+                  id: 1
+                  kode: TRX-001
+                  tanggal: '2026-11-18 20:00:00'
+                  items:
+                    - produk_id: 1
+                      nama_produk: Nasi Goreng
+                      jumlah: 2
+                      harga_satuan: 15000
+                      subtotal: 30000
+                  total: 30000
+                  pajak: 3000
+                  total_bayar: 33000
+                  metode_bayar: tunai
+                  nominal_bayar: 50000
+                  kembalian: 17000
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: itsdangerous signed token (12 jam)
+      description: |
+        Token dari `POST /login` atau `PUT /pengguna/password`. Kirim header
+        `Authorization: Bearer <token>`. Token gugur jika password diganti.
+  responses:
+    Unauthorized:
+      description: Autentikasi gagal — username/password salah, token tidak ada, tidak valid, atau kedaluwarsa.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MessageResponse'
+          example:
+            message: Username atau password salah
+    NotFound:
+      description: Data tidak ditemukan.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MessageResponse'
+          example:
+            message: Produk tidak ditemukan
+    Conflict:
+      description: Barcode sudah dipakai produk lain.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MessageResponse'
+          example:
+            message: Barcode sudah dipakai produk lain
+    ServiceUnavailable:
+      description: Database tidak tersambung.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MessageResponse'
+          example:
+            message: Database tidak tersambung. Nyalakan MySQL di XAMPP lalu coba lagi.
+
+  schemas:
+    MessageResponse:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          description: Pesan hasil operasi.
+
+    BerandaResponse:
+      type: object
+      required: [message, data]
+      properties:
+        message:
+          type: string
+          example: API Sistem Kantin jalan
+        data:
+          type: array
+          description: Daftar endpoint API.
+          items:
+            type: string
+
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 1
+          example: admin
+        password:
+          type: string
+          format: password
+          minLength: 1
+          example: admin123
+
+    LoginData:
+      type: object
+      required: [username, token, token_type, expires_in]
+      properties:
+        username:
+          type: string
+          example: admin
+        token:
+          type: string
+          description: Token Bearer bertanda tangan (itsdangerous) berisi id, username, dan sidik hash password.
+          example: token-bertanda-tangan
+        token_type:
+          type: string
+          enum: [Bearer]
+          example: Bearer
+        expires_in:
+          type: integer
+          description: Umur token dalam detik (default 43200 = 12 jam).
+          example: 43200
+
+    GantiPasswordRequest:
+      type: object
+      required: [password_lama, password_baru]
+      properties:
+        password_lama:
+          type: string
+          format: password
+          minLength: 1
+          example: admin123
+        password_baru:
+          type: string
+          format: password
+          minLength: 8
+          description: Minimal 8 karakter dan harus berbeda dari password lama.
+          example: rahasiaBaru123
+
+    LoginResponse:
+      type: object
+      required: [message, data]
+      properties:
+        message:
+          type: string
+          example: Login berhasil
+        data:
+          $ref: '#/components/schemas/LoginData'
+
+    TanggalWaktu:
+      type: string
+      pattern: '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$'
+      description: Waktu lokal format `YYYY-MM-DD HH:MM:SS`.
+      example: '2026-11-18 20:00:00'
+
+    Produk:
+      type: object
+      required:
+        - id
+        - barcode
+        - nama
+        - harga
+        - stok
+        - stok_minimum
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          example: 1
+        barcode:
+          type: string
+          nullable: true
+          example: '8990000000011'
+        nama:
+          type: string
+          example: Nasi Goreng
+        harga:
+          type: integer
+          minimum: 1
+          description: Harga satuan dalam rupiah (integer).
+          example: 15000
+        stok:
+          type: integer
+          minimum: 0
+          example: 20
+        stok_minimum:
+          type: integer
+          minimum: 0
+          example: 5
+        created_at:
+          $ref: '#/components/schemas/TanggalWaktu'
+        updated_at:
+          $ref: '#/components/schemas/TanggalWaktu'
+
+    ProdukInput:
+      type: object
+      required: [nama, harga]
+      properties:
+        barcode:
+          type: string
+          nullable: true
+          description: Opsional, unik. String kosong disimpan sebagai null.
+          example: '8990000000099'
+        nama:
+          type: string
+          minLength: 3
+          example: Mie Ayam
+        harga:
+          type: integer
+          minimum: 1
+          example: 12000
+        stok:
+          type: integer
+          minimum: 0
+          default: 0
+          example: 10
+        stok_minimum:
+          type: integer
+          minimum: 0
+          default: 5
+          example: 3
+
+    ProdukUpdateRequest:
+      type: object
+      description: |
+        Kirim salah satu mode: restock (`tambah_stok`), opname (`stok`), atau
+        edit (`nama`, `harga`, `barcode`, `stok_minimum`). `tambah_stok` dan
+        `stok` tidak boleh dikirim bersamaan.
+      properties:
+        tambah_stok:
+          type: integer
+          minimum: 1
+          description: Mode restock — menambah stok sebanyak nilai ini.
+          example: 5
+        stok:
+          type: integer
+          minimum: 0
+          description: Mode opname — menetapkan stok fisik menjadi nilai ini.
+          example: 18
+        nama:
+          type: string
+          minLength: 3
+          description: Mode edit — nama produk baru.
+          example: Nasi Goreng Spesial
+        harga:
+          type: integer
+          minimum: 1
+          description: Mode edit — harga baru dalam rupiah.
+          example: 16000
+        barcode:
+          type: string
+          nullable: true
+          description: Mode edit — barcode baru; null atau string kosong mengosongkan barcode.
+          example: '8990000000011'
+        stok_minimum:
+          type: integer
+          minimum: 0
+          description: Mode edit — batas stok menipis.
+          example: 5
+
+    ProdukResponse:
+      type: object
+      required: [message, data]
+      properties:
+        message:
+          type: string
+          example: Produk ditambahkan
+        data:
+          $ref: '#/components/schemas/Produk'
+
+    ProdukListResponse:
+      type: object
+      required: [message, data]
+      properties:
+        message:
+          type: string
+          example: Daftar produk
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Produk'
+
+    ItemTransaksiInput:
+      type: object
+      required: [produk_id, jumlah]
+      properties:
+        produk_id:
+          type: integer
+          minimum: 1
+          example: 1
+        jumlah:
+          type: integer
+          minimum: 1
+          example: 2
+
+    TransaksiRequest:
+      type: object
+      required: [items, metode_bayar, nominal_bayar]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ItemTransaksiInput'
+        metode_bayar:
+          type: string
+          enum: [tunai, qris, debit]
+          example: tunai
+        nominal_bayar:
+          type: integer
+          minimum: 0
+          description: Uang yang dibayarkan; harus >= total_bayar.
+          example: 50000
+
+    DetailItem:
+      type: object
+      required: [produk_id, nama_produk, jumlah, harga_satuan, subtotal]
+      properties:
+        produk_id:
+          type: integer
+          example: 1
+        nama_produk:
+          type: string
+          description: Nama produk saat transaksi.
+          example: Nasi Goreng
+        jumlah:
+          type: integer
+          minimum: 1
+          example: 2
+        harga_satuan:
+          type: integer
+          minimum: 1
+          description: Snapshot harga saat transaksi.
+          example: 15000
+        subtotal:
+          type: integer
+          minimum: 1
+          description: harga_satuan × jumlah.
+          example: 30000
+
+    Transaksi:
+      type: object
+      required:
+        - id
+        - kode
+        - tanggal
+        - items
+        - total
+        - pajak
+        - total_bayar
+        - metode_bayar
+        - nominal_bayar
+        - kembalian
+      properties:
+        id:
+          type: integer
+          example: 1
+        kode:
+          type: string
+          pattern: '^TRX-\d{3,}$'
+          example: TRX-001
+        tanggal:
+          $ref: '#/components/schemas/TanggalWaktu'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DetailItem'
+        total:
+          type: integer
+          minimum: 0
+          description: Total belanja sebelum pajak.
+          example: 35000
+        pajak:
+          type: integer
+          minimum: 0
+          description: Pajak 10% dibulatkan.
+          example: 3500
+        total_bayar:
+          type: integer
+          minimum: 0
+          example: 38500
+        metode_bayar:
+          type: string
+          enum: [tunai, qris, debit]
+          example: tunai
+        nominal_bayar:
+          type: integer
+          minimum: 0
+          example: 50000
+        kembalian:
+          type: integer
+          minimum: 0
+          example: 11500
+
+    PeringatanStok:
+      type: object
+      required: [produk_id, nama, stok]
+      properties:
+        produk_id:
+          type: integer
+          example: 1
+        nama:
+          type: string
+          example: Nasi Goreng
+        stok:
+          type: integer
+          minimum: 0
+          description: Stok baru setelah transaksi (<= stok_minimum).
+          example: 5
+
+    TransaksiBaru:
+      allOf:
+        - $ref: '#/components/schemas/Transaksi'
+        - type: object
+          required: [peringatan_stok]
+          properties:
+            peringatan_stok:
+              type: array
+              description: Produk yang stok barunya <= stok_minimum.
+              items:
+                $ref: '#/components/schemas/PeringatanStok'
+
+    TransaksiResponse:
+      type: object
+      required: [message, data]
+      properties:
+        message:
+          type: string
+          example: Transaksi berhasil
+        data:
+          $ref: '#/components/schemas/TransaksiBaru'
+
+    DetailTransaksiResponse:
+      type: object
+      required: [message, data]
+      properties:
+        message:
+          type: string
+          example: Detail transaksi
+        data:
+          $ref: '#/components/schemas/Transaksi'
+
+    RekapTransaksi:
+      type: object
+      required: [jumlah_transaksi, total_pendapatan, total_pajak, total_item]
+      properties:
+        jumlah_transaksi:
+          type: integer
+          example: 1
+        total_pendapatan:
+          type: integer
+          description: Jumlah total_bayar seluruh transaksi.
+          example: 38500
+        total_pajak:
+          type: integer
+          example: 3500
+        total_item:
+          type: integer
+          description: Jumlah seluruh item yang terjual.
+          example: 3
+
+    LaporanResponse:
+      type: object
+      required: [message, data, rekap]
+      properties:
+        message:
+          type: string
+          example: Laporan transaksi
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Transaksi'
+        rekap:
+          $ref: '#/components/schemas/RekapTransaksi'

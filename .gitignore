@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+# Workspace Postman lokal (repo git terpisah) - bukan bagian repo ini
+postman project/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+instance/
+*.db
+*.sqlite3

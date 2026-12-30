@@ -1,0 +1,21 @@
+.git
+.gitignore
+.env
+.env.*
+.venv
+venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+instance
+tests
+postman
+postman project
+*.md
+*.png
+*.drawio
+*.sql
+compose*.yaml
+docker-compose*.yml
+requirements-dev.txt
+openapi.yaml

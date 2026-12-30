@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: Pytest + OpenAPI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependency
+        run: pip install -r requirements-dev.txt
+      - name: Jalankan pytest
+        run: pytest -q
+      - name: Validasi openapi.yaml
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import yaml
+          from openapi_spec_validator import validate
+
+          validate(yaml.safe_load(Path("openapi.yaml").read_text(encoding="utf-8")))
+          print("openapi.yaml valid")
+          PY
+
+  docker:
+    name: Docker Compose + MySQL + Newman
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build dan jalankan stack (api + MySQL 8.4)
+        run: docker compose up -d --build
+      - name: Tunggu API sehat
+        run: |
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:5000/ >/dev/null; then
+              echo "API sehat"
+              break
+            fi
+            sleep 3
+          done
+          docker compose ps
+          curl -fsS http://127.0.0.1:5000/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Jalankan Postman collection ke API Docker (Newman)
+        run: >-
+          npx --yes newman@6.2.3 run
+          postman/Sistem_Kantin.postman_collection.json
+          -e postman/Sistem_Kantin.postman_environment.json
+          --bail
+      - name: Buktikan MySQL container menyimpan data
+        run: |
+          docker compose exec -T db mysql -ukantin -pkantin_dev_password db_kantin \
+            -e "SHOW TABLES; SELECT COUNT(*) AS jumlah_produk FROM produk; SELECT kode, total_bayar, metode_bayar FROM transaksi ORDER BY id DESC LIMIT 3;"
+      - name: Log container jika gagal
+        if: failure()
+        run: docker compose logs
+      - name: Bersihkan stack
+        if: always()
+        run: docker compose down -v

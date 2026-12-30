@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <title>Demo API Sistem Kantin</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; background: #f7f7f7; }
+    h1 { color: #1b4332; }
+    button { margin: 4px; padding: 10px 14px; cursor: pointer; }
+    pre { background: #fff; border: 1px solid #ccc; padding: 16px; min-height: 240px; white-space: pre-wrap; }
+    .info { color: #555; }
+  </style>
+</head>
+<body>
+  <h1>Demo API Sistem Kantin di Browser</h1>
+  <p class="info">Klik tombol sama seperti klik <b>Send</b> di Postman. <b>Klik 2. Login dulu</b> supaya tombol lain dapat token. Hasilnya muncul di bawah.</p>
+
+  <button onclick="kirim('Cek Server', '/')">1. Cek Server</button>
+  <button onclick="kirim('Login', '/login', 'POST', {username:'admin', password:'admin123'})">2. Login</button>
+  <button onclick="kirim('Lihat Produk', '/produk')">3. Lihat Produk</button>
+  <button onclick="kirim('Kasir', '/transaksi', 'POST', {items:[{produk_id:1,jumlah:2},{produk_id:2,jumlah:1}],metode_bayar:'tunai',nominal_bayar:50000})">4. Kasir / Transaksi</button>
+  <button onclick="kirim('Laporan', '/transaksi')">5. Laporan Transaksi</button>
+  <button onclick="kirim('Detail TRX id 1', '/transaksi/1')">6. Detail Transaksi</button>
+
+  <pre id="output">Hasil akan muncul di sini...</pre>
+
+  <script>
+    let token = null;
+    async function kirim(label, url, method = 'GET', body = null) {
+      const out = document.getElementById('output');
+      out.textContent = 'Menunggu ' + label + '...';
+      try {
+        const opsi = { method: method, headers: {} };
+        if (body !== null) {
+          opsi.headers['Content-Type'] = 'application/json';
+          opsi.body = JSON.stringify(body);
+        }
+        if (token !== null && url !== '/login') {
+          opsi.headers['Authorization'] = 'Bearer ' + token;
+        }
+        const resp = await fetch(url, opsi);
+        const teks = await resp.text();
+        let rapi = teks;
+        try {
+          const json = JSON.parse(teks);
+          if (json && json.data && typeof json.data.token === 'string') {
+            token = json.data.token;
+          }
+          rapi = JSON.stringify(json, null, 2);
+        } catch (e) {}
+        out.textContent = '[' + label + '] STATUS ' + resp.status + '\n\n' + rapi;
+      } catch (err) {
+        out.textContent = '[' + label + '] GAGAL: ' + err;
+      }
+    }
+  </script>
+</body>
+</html>

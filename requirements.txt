@@ -1,0 +1,12 @@
+# Sistem Kantin - API Backend
+# Runtime produksi (Python 3.10+)
+
+Flask==3.1.3
+Flask-SQLAlchemy==3.1.1
+SQLAlchemy==2.1.9
+Werkzeug==3.1.9
+PyMySQL==1.2.4
+cryptography==50.0.2
+
+# Hanya dipakai di Linux (Docker/VPS), bukan saat run lokal Windows.
+gunicorn==27.0.1; sys_platform != "win32"

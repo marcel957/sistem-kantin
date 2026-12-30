@@ -1,0 +1,615 @@
+{
+  "info": {
+    "_postman_id": "b7c2f6f0-3a4d-4f8e-9b1a-2c5d7e8f9a01",
+    "name": "Sistem Kantin",
+    "description": "Collection API Sistem Kantin — 10 request dengan test otomatis. Urutan: Login (menyimpan token Bearer), Tambah Produk (barcode unik otomatis), Lihat Produk, Restock, Hapus Produk uji, Kasir, Laporan, Detail Transaksi, Ganti Password, lalu kembalikan password ke admin123. Semua request selain Login memakai header Authorization: Bearer {{token}}. Database harus berisi 4 produk contoh dari db_kantin.sql karena request Kasir memakai produk id 1 dan 2.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Login",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 200 OK\", () => {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const body = pm.response.json();",
+              "pm.test(\"Pesan login berhasil\", () => {",
+              "  pm.expect(body.message).to.eql(\"Login berhasil\");",
+              "});",
+              "pm.test(\"Token Bearer diterima dan disimpan\", () => {",
+              "  pm.expect(body.data.username).to.eql(\"admin\");",
+              "  pm.expect(body.data.token).to.be.a(\"string\");",
+              "  pm.expect(body.data.token).to.not.eql(\"dummy-token\");",
+              "  pm.expect(body.data.token_type).to.eql(\"Bearer\");",
+              "  pm.expect(body.data.expires_in).to.be.above(0);",
+              "  pm.collectionVariables.set(\"token\", body.data.token);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"admin123\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "login"
+          ]
+        },
+        "description": "Login admin (seed otomatis). Harus 200 OK dan mengembalikan token Bearer bertanda tangan; token disimpan otomatis ke variable {{token}} untuk request berikutnya."
+      },
+      "response": []
+    },
+    {
+      "name": "2. Tambah Produk",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const barcode = \"899\" + Date.now().toString().slice(-10);",
+              "pm.collectionVariables.set(\"barcode_baru\", barcode);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 201 Created\", () => {",
+              "  pm.response.to.have.status(201);",
+              "});",
+              "const body = pm.response.json();",
+              "pm.test(\"Produk berhasil ditambahkan\", () => {",
+              "  pm.expect(body.message).to.eql(\"Produk ditambahkan\");",
+              "  pm.expect(body.data.nama).to.eql(\"Mie Ayam\");",
+              "  pm.expect(body.data.stok).to.eql(10);",
+              "  pm.expect(body.data.barcode).to.eql(pm.collectionVariables.get(\"barcode_baru\"));",
+              "});",
+              "pm.collectionVariables.set(\"produk_baru_id\", body.data.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"barcode\": \"{{barcode_baru}}\",\n  \"nama\": \"Mie Ayam\",\n  \"harga\": 12000,\n  \"stok\": 10,\n  \"stok_minimum\": 3\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/produk",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "produk"
+          ]
+        },
+        "description": "Tambah produk uji dengan barcode unik yang dibuat otomatis. Harus 201 Created; id produk disimpan untuk request 4 dan 5. Wajib header Authorization: Bearer {{token}}."
+      },
+      "response": []
+    },
+    {
+      "name": "3. Lihat Produk",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 200 OK\", () => {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const body = pm.response.json();",
+              "pm.test(\"Format daftar produk sesuai\", () => {",
+              "  pm.expect(body.message).to.eql(\"Daftar produk\");",
+              "  pm.expect(body.data).to.be.an(\"array\");",
+              "});",
+              "const idBaru = Number(pm.collectionVariables.get(\"produk_baru_id\"));",
+              "pm.test(\"Produk baru ada di daftar\", () => {",
+              "  pm.expect(body.data.some((p) => p.id === idBaru)).to.be.true;",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/produk",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "produk"
+          ],
+          "query": [
+            {
+              "key": "q",
+              "value": "",
+              "disabled": true
+            },
+            {
+              "key": "stok_menipis",
+              "value": "true",
+              "disabled": true
+            }
+          ]
+        },
+        "description": "Lihat semua produk urut A-Z. Aktifkan centang q untuk cari nama/barcode, atau stok_menipis untuk filter stok <= stok_minimum. Wajib header Authorization: Bearer {{token}}."
+      },
+      "response": []
+    },
+    {
+      "name": "4. Restock / Opname / Edit",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 200 OK\", () => {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const body = pm.response.json();",
+              "pm.test(\"Restock menambah stok 10 menjadi 15\", () => {",
+              "  pm.expect(body.message).to.eql(\"Produk diperbarui\");",
+              "  pm.expect(body.data.stok).to.eql(15);",
+              "  pm.expect(body.data.id).to.eql(Number(pm.collectionVariables.get(\"produk_baru_id\")));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"tambah_stok\": 5\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/produk/{{produk_baru_id}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "produk",
+            "{{produk_baru_id}}"
+          ]
+        },
+        "description": "Mode restock: {\"tambah_stok\": 5}. Mode opname: {\"stok\": 18}. Mode edit: {\"nama\": \"Nasi Goreng Spesial\", \"harga\": 16000}. Jangan kirim tambah_stok dan stok bersamaan (400). Wajib header Authorization: Bearer {{token}}."
+      },
+      "response": []
+    },
+    {
+      "name": "5. Hapus Produk",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 200 OK\", () => {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const body = pm.response.json();",
+              "pm.test(\"Produk uji dihapus\", () => {",
+              "  pm.expect(body.message).to.eql(\"Produk dihapus\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/produk/{{produk_baru_id}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "produk",
+            "{{produk_baru_id}}"
+          ]
+        },
+        "description": "Hapus produk uji yang dibuat request 2. Produk yang sudah punya riwayat transaksi akan ditolak 400. Wajib header Authorization: Bearer {{token}}."
+      },
+      "response": []
+    },
+    {
+      "name": "6. Kasir / Transaksi",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 201 Created\", () => {",
+              "  pm.response.to.have.status(201);",
+              "});",
+              "const body = pm.response.json();",
+              "const trx = body.data;",
+              "pm.test(\"Perhitungan transaksi sesuai\", () => {",
+              "  pm.expect(body.message).to.eql(\"Transaksi berhasil\");",
+              "  pm.expect(trx.kode).to.match(/^TRX-\\d{3,}$/);",
+              "  pm.expect(trx.total).to.eql(35000);",
+              "  pm.expect(trx.pajak).to.eql(3500);",
+              "  pm.expect(trx.total_bayar).to.eql(38500);",
+              "  pm.expect(trx.kembalian).to.eql(11500);",
+              "});",
+              "pm.test(\"Item transaksi sesuai\", () => {",
+              "  pm.expect(trx.items).to.have.lengthOf(2);",
+              "  pm.expect(trx.items[0].nama_produk).to.eql(\"Nasi Goreng\");",
+              "  pm.expect(trx.items[0].subtotal).to.eql(30000);",
+              "});",
+              "pm.collectionVariables.set(\"transaksi_id\", trx.id);",
+              "pm.collectionVariables.set(\"kode_transaksi\", trx.kode);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"metode_bayar\": \"tunai\",\n  \"nominal_bayar\": 50000,\n  \"items\": [\n    {\n      \"produk_id\": 1,\n      \"jumlah\": 2\n    },\n    {\n      \"produk_id\": 2,\n      \"jumlah\": 1\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/transaksi",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "transaksi"
+          ]
+        },
+        "description": "2 Nasi Goreng (id 1) + 1 Es Teh Manis (id 2), tunai 50.000. Harus 201: total 35.000, pajak 3.500, total bayar 38.500, kembalian 11.500. Stok berkurang; kalau stok kurang balas 400. Wajib header Authorization: Bearer {{token}}."
+      },
+      "response": []
+    },
+    {
+      "name": "7. Laporan Transaksi",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 200 OK\", () => {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const body = pm.response.json();",
+              "pm.test(\"Struktur laporan sesuai\", () => {",
+              "  pm.expect(body.message).to.eql(\"Laporan transaksi\");",
+              "  pm.expect(body.data).to.be.an(\"array\");",
+              "  pm.expect(body.rekap).to.have.property(\"jumlah_transaksi\");",
+              "  pm.expect(body.rekap).to.have.property(\"total_pendapatan\");",
+              "  pm.expect(body.rekap).to.have.property(\"total_pajak\");",
+              "  pm.expect(body.rekap).to.have.property(\"total_item\");",
+              "});",
+              "const id = Number(pm.collectionVariables.get(\"transaksi_id\"));",
+              "pm.test(\"Transaksi baru ada di laporan\", () => {",
+              "  pm.expect(body.data.some((t) => t.id === id)).to.be.true;",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/transaksi",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "transaksi"
+          ],
+          "query": [
+            {
+              "key": "dari",
+              "value": "2026-11-01",
+              "disabled": true
+            },
+            {
+              "key": "sampai",
+              "value": "2026-11-18",
+              "disabled": true
+            }
+          ]
+        },
+        "description": "Lihat semua transaksi + rekap. Aktifkan centang dari/sampai untuk filter tanggal (YYYY-MM-DD). Wajib header Authorization: Bearer {{token}}."
+      },
+      "response": []
+    },
+    {
+      "name": "8. Detail Transaksi",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 200 OK\", () => {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const body = pm.response.json();",
+              "pm.test(\"Detail transaksi sesuai\", () => {",
+              "  pm.expect(body.message).to.eql(\"Detail transaksi\");",
+              "  pm.expect(body.data.id).to.eql(Number(pm.collectionVariables.get(\"transaksi_id\")));",
+              "  pm.expect(body.data.kode).to.eql(pm.collectionVariables.get(\"kode_transaksi\"));",
+              "  pm.expect(body.data.items).to.have.lengthOf(2);",
+              "  pm.expect(body.data.total).to.eql(35000);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/transaksi/{{transaksi_id}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "transaksi",
+            "{{transaksi_id}}"
+          ]
+        },
+        "description": "Lihat transaksi yang baru dibuat di request 6 lengkap dengan itemnya. Wajib header Authorization: Bearer {{token}}."
+      },
+      "response": []
+    },
+    {
+      "name": "9. Ganti Password",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 200 OK\", () => {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const body = pm.response.json();",
+              "pm.test(\"Password berhasil diganti dan token baru disimpan\", () => {",
+              "  pm.expect(body.message).to.include(\"Password berhasil diganti\");",
+              "  pm.expect(body.data.username).to.eql(\"admin\");",
+              "  pm.expect(body.data.token).to.be.a(\"string\");",
+              "  pm.collectionVariables.set(\"token\", body.data.token);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"password_lama\": \"admin123\",\n  \"password_baru\": \"admin45678\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/pengguna/password",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "pengguna",
+            "password"
+          ]
+        },
+        "description": "Ganti password admin dari admin123 ke admin45678. Respons berisi token baru; token lama langsung tidak berlaku dan disimpan ke {{token}}."
+      },
+      "response": []
+    },
+    {
+      "name": "10. Ganti Password (kembalikan)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 200 OK\", () => {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const body = pm.response.json();",
+              "pm.test(\"Password berhasil diganti dan token baru disimpan\", () => {",
+              "  pm.expect(body.message).to.include(\"Password berhasil diganti\");",
+              "  pm.expect(body.data.username).to.eql(\"admin\");",
+              "  pm.expect(body.data.token).to.be.a(\"string\");",
+              "  pm.collectionVariables.set(\"token\", body.data.token);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"password_lama\": \"admin45678\",\n  \"password_baru\": \"admin123\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/pengguna/password",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "pengguna",
+            "password"
+          ]
+        },
+        "description": "Kembalikan password admin ke admin123 supaya collection bisa dijalankan berulang. Token baru disimpan ke {{token}}."
+      },
+      "response": []
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:5000",
+      "type": "string"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "barcode_baru",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "produk_baru_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "transaksi_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "kode_transaksi",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
