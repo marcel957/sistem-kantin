@@ -26,7 +26,7 @@
 
 > **Update 27 Des 2026:** packaging deploy selesai — Postman v2.1 + environment, `openapi.yaml`, 50 test pytest, `Dockerfile` + `compose.yaml`, README cara deploy. Detail di bagian 17.
 
-> **Update 30 Des 2026:** auth nyata (token Bearer bertanda tangan + middleware di 8 endpoint bisnis + `PUT /pengguna/password`), 58 test pytest, Postman 10 request, OpenAPI valid, screenshot phpMyAdmin, 4 perbaikan flowchart, repo GitHub + CI (pytest + Docker Compose + Newman). Detail di bagian 18.
+> **Update 30 Des 2026:** auth nyata (token Bearer bertanda tangan + middleware di 8 endpoint bisnis + `PUT /pengguna/password`), 59 test pytest, Postman 10 request, OpenAPI valid, screenshot phpMyAdmin, 4 perbaikan flowchart, repo GitHub + CI (pytest + Docker Compose + Newman). Detail di bagian 18.
 
 ### Checklist 3 item (23 Nov 2026)
 
@@ -474,7 +474,7 @@ D:\tugal proyek kl2\
 │   ├── demo.html            ✅ halaman demo browser (menyimpan token)
 │   └── requirements.txt     ✅ (root)
 ├── postman\                 ✅ collection 10 request + environment
-├── tests\                   ✅ 58 test pytest
+├── tests\                   ✅ 59 test pytest
 ├── .github\workflows\ci.yml ✅ pytest + OpenAPI + Docker Compose + Newman
 ├── laporan\bukti-database\  ✅ 5 screenshot phpMyAdmin
 ├── db_kantin.sql            ✅ skema 4 tabel + 4 produk contoh
@@ -572,7 +572,7 @@ pymysql
 11. Collection Postman `Sistem Kantin` berisi 8 request dibuat di `D:\postman project`.
 12. `PENJELASAN.md` ditulis; status `MEMORY.md` disinkronkan pada 19 Nov 2026.
 13. 27 Des 2026: packaging deploy — Postman v2.1 + environment, `openapi.yaml`, 50 test pytest, `Dockerfile` multi-stage + Gunicorn, `compose.yaml` (API + MySQL 8.4), README cara deploy lokal/VPS.
-14. 30 Des 2026: auth nyata (Bearer token, middleware, ganti password), 4 perbaikan flowchart, screenshot phpMyAdmin via XAMPP portable, Postman 10 request, OpenAPI valid, 58 test pytest, repo GitHub + CI (pytest + Docker Compose + Newman).
+14. 30 Des 2026: auth nyata (Bearer token, middleware, ganti password), 4 perbaikan flowchart, screenshot phpMyAdmin via XAMPP portable, Postman 10 request, OpenAPI valid, 59 test pytest, repo GitHub + CI (pytest + Docker Compose + Newman).
 
 ---
 
@@ -607,7 +607,7 @@ pymysql
 | Ganti password | `PUT /pengguna/password` | Validasi lama/baru/sama/min 8; token lama langsung gugur; token baru dikembalikan; tanpa token → 401 |
 | Seed admin | `siapkan_admin()` | Pakai `KANTIN_ADMIN_PASSWORD` atau `admin123`; hash valid tidak disentuh; perbaikan hash lewat login dihapus |
 | Demo browser | `backend/demo.html` | Simpan token dari response login, kirim `Authorization: Bearer` di request lain |
-| Test otomatis | `tests/` (baru: `test_auth.py`) | 58 test pytest lulus (Python 3.15.2, `.venv`); fixture `client` login otomatis, `client_tanpa_token` untuk uji 401 |
+| Test otomatis | `tests/` (baru: `test_auth.py`) | 59 test pytest lulus (Python 3.15.2, `.venv`); fixture `client` login otomatis, `client_tanpa_token` untuk uji 401 |
 | Postman | `postman/Sistem_Kantin.postman_collection.json` | 10 request, 24 assertion; request 2–10 pakai `{{token}}`; request 9–10 ganti password lalu kembalikan; lulus Newman 6.2.3 2× ke MySQL XAMPP |
 | OpenAPI | `openapi.yaml` | `bearerAuth`, security global + override publik, response 401 di endpoint terlindungi, path `/pengguna/password`, `GantiPasswordRequest`; valid via `openapi-spec-validator` |
 | Docker Compose | `compose.yaml`, `.env.example` | Tambah `KANTIN_SECRET_KEY`, `KANTIN_TOKEN_MAX_AGE`, `KANTIN_ADMIN_PASSWORD` |
