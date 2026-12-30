@@ -1,6 +1,11 @@
+# Rahasia — jangan pernah commit .env asli (hanya template .env.example)
 .env
 .env.*
+*.env
+**/.env
+**/.env.*
 !.env.example
+
 # Workspace Postman lokal (repo git terpisah) - bukan bagian repo ini
 postman project/
 .venv/
